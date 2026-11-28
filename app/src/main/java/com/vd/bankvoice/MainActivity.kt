@@ -100,9 +100,12 @@ class MainActivity : Activity() {
         voiceRow = status().apply { text = "⏳ Đang kiểm tra giọng đọc…"; background = round(Color.parseColor("#F3F4F6"), 10)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) } }
         c1.addView(voiceRow)
-        c1.addView(button("Tải / chọn giọng Tiếng Việt", false) {
-            try { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage("com.google.android.tts")) }
-            catch (_: Exception) { try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } catch (_: Exception) {} } })
+        c1.addView(button("Cài Google TTS (giọng Việt offline – tuỳ chọn)", false) {
+            val pm = packageManager
+            val hasGoogle = try { pm.getPackageInfo("com.google.android.tts", 0); true } catch (_: Exception) { false }
+            val i = if (hasGoogle) Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage("com.google.android.tts")
+                    else Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://apkpure.com/speech-services-by-google/com.google.android.tts"))
+            try { startActivity(i) } catch (_: Exception) { try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } catch (_: Exception) {} } })
         c1.addView(button("Tắt tối ưu pin (chạy nền ổn định)", false) {
             try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} })
 
@@ -116,6 +119,14 @@ class MainActivity : Activity() {
 
         // 3. Nâng cao
         val c3 = card("③ Nâng cao")
+        c3.addView(TextView(this).apply { text = "Giọng đọc"; setTextColor(SUB); textSize = 13f })
+        val rg = RadioGroup(this).apply { setPadding(0, 0, 0, dp(10)) }
+        listOf("Tự động (khuyên dùng)", "Chỉ giọng trên máy (offline)", "Giọng Google tiếng Việt online").forEachIndexed { i, t ->
+            rg.addView(RadioButton(this).apply { id = 100 + i; text = t; textSize = 15f; setTextColor(TEXT)
+                buttonTintList = ColorStateList.valueOf(PRIMARY) }) }
+        rg.check(100 + p.engine)
+        rg.setOnCheckedChangeListener { _, id -> p.engine = id - 100; speaker.report() }
+        c3.addView(rg)
         c3.addView(TextView(this).apply { text = "Từ khoá kích hoạt"; setTextColor(SUB); textSize = 13f })
         c3.addView(EditText(this).apply {
             setText(p.keyword); textSize = 16f; setTextColor(TEXT); background = round(Color.parseColor("#F9FAFB"), 10, Color.parseColor("#E5E7EB"))
@@ -151,8 +162,8 @@ class MainActivity : Activity() {
         c4.addView(out)
 
         setContentView(ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; addView(root) })
-        speaker = Speaker(this) { msg -> runOnUiThread {
-            val bad = msg.startsWith("CHƯA") || msg.startsWith("Không")
+        speaker = Speaker(this) { ok, msg -> runOnUiThread {
+            val bad = !ok
             voiceRow.text = (if (bad) "⚠️ " else "✅ ") + msg
             voiceRow.background = round(if (bad) BAD else OK, 10) } }
     }
