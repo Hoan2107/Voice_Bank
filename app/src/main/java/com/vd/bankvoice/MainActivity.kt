@@ -107,10 +107,15 @@ class MainActivity : Activity() {
                     else Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://apkpure.com/speech-services-by-google/com.google.android.tts"))
             try { startActivity(i) } catch (_: Exception) { try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } catch (_: Exception) {} } })
         c1.addView(button("Tắt tối ưu pin (chạy nền ổn định)", false) {
-            try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} })
+            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } })
+        c1.addView(button("Bật Tự khởi động (máy Xiaomi/Oppo/Vivo/Huawei…)", false) { openAutoStart() })
+        c1.addView(TextView(this).apply { textSize = 13f; setTextColor(SUB); setPadding(0, dp(8), 0, 0)
+            text = "Mẹo: mở đa nhiệm, kéo app xuống hoặc bấm biểu tượng ổ khoá để khoá app, tránh bị dọn khi xoá ứng dụng gần đây." })
 
         // 2. Tuỳ chọn
         val c2 = card("② Tuỳ chọn đọc")
+        toggle(c2, "Đọc tên ngân hàng", "VD: “Cake đã nhận hai nghìn đồng”", p.readBank) { p.readBank = it }
         toggle(c2, "Bật đọc thông báo", "Công tắc tổng", p.enabled) { p.enabled = it }
         toggle(c2, "Đọc nội dung chuyển khoản", "VD: QR - NGUYEN VAN A chuyen tien", p.readContent) { p.readContent = it }
         toggle(c2, "Đọc số dư trước → sau", "Tăng lên từ … thành …", p.readBalance) { p.readBalance = it }
@@ -158,9 +163,10 @@ class MainActivity : Activity() {
             val tx = Parser.parse(input.text.toString())
             out.visibility = View.VISIBLE
             if (tx == null) { out.background = round(BAD, 10); out.text = "Không tìm thấy số tiền trong nội dung"; return@button }
-            val c = Parser.sentence(tx, p); out.background = round(OK, 10); out.text = "🔊 $c"; speaker.say(c) })
+            val c = Parser.sentence(tx, p, "Cake"); out.background = round(OK, 10); out.text = "🔊 $c"; speaker.say(c) })
         c4.addView(out)
 
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         setContentView(ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; addView(root) })
         speaker = Speaker(this) { ok, msg -> runOnUiThread {
             val bad = !ok
@@ -168,8 +174,29 @@ class MainActivity : Activity() {
             voiceRow.background = round(if (bad) BAD else OK, 10) } }
     }
 
+    private fun openAutoStart() {
+        val list = listOf(
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            "com.oplus.safecenter" to "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+            "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.hihonor.systemmanager" to "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.meizu.safe" to "com.meizu.safe.permission.SmartBGActivity",
+            "com.letv.android.letvsafe" to "com.letv.android.letvsafe.AutobootManageActivity")
+        for ((pkg, cls) in list) {
+            try { startActivity(Intent().setComponent(ComponentName(pkg, cls)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+        }
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+        Toast.makeText(this, "Tìm mục Tự khởi động / Chạy nền và bật cho app", Toast.LENGTH_LONG).show()
+    }
+
     override fun onResume() {
         super.onResume()
+        KeepAliveService.start(this)
+        KeepAliveService.rebind(this)
         val on = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains(ComponentName(this, BankListener::class.java).flattenToString()) == true
         permRow.text = if (on) "✅ Đã có quyền đọc thông báo" else "❌ Chưa cấp quyền đọc thông báo"

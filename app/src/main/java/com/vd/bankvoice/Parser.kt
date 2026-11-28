@@ -26,9 +26,13 @@ object Parser {
         return Tx(up!!, a, content, bal)
     }
 
-    fun sentence(tx: Tx, p: Prefs): String {
+    fun sentence(tx: Tx, p: Prefs, bank: String? = null): String {
         val s = p.shortNumber
-        val sb = StringBuilder("Số dư tài khoản vừa ${if (tx.up) "tăng" else "giảm"} ${VnNumber.read(tx.amount, s)} đồng.")
+        val tien = VnNumber.read(tx.amount, s)
+        val sb = StringBuilder(
+            if (p.readBank && !bank.isNullOrBlank())
+                (if (tx.up) "$bank đã nhận $tien đồng." else "$bank vừa trừ $tien đồng.")
+            else "Số dư tài khoản vừa ${if (tx.up) "tăng" else "giảm"} $tien đồng.")
         if (p.readContent && !tx.content.isNullOrBlank()) sb.append(" Nội dung: ${tx.content}.")
         if (p.readBalance && tx.balance != null) {
             val before = if (tx.up) tx.balance - tx.amount else tx.balance + tx.amount
