@@ -245,8 +245,8 @@ class MainActivity : Activity() {
             try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
             catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } }
         if (!voiceOk) items += tile("🗣️", "Giọng tiếng Việt", "Chưa có – chọn Online") { p.engine = 0; speaker.report() }
-        items += tile("🚀", "Tự khởi động", "Bật cho máy TQ").apply {
-            background = round(Color.WHITE, 16, LINE); (getChildAt(2) as TextView).setTextColor(SUB) }.also { it.setOnClickListener { openAutoStart() } }
+        items += tile("🚀", "Tự khởi động", "Bật cho máy TQ") { openAutoStart() }.apply {
+            background = round(Color.WHITE, 16, LINE); (getChildAt(2) as TextView).setTextColor(SUB) }
 
         setupGrid.removeAllViews()
         var r: LinearLayout? = null
