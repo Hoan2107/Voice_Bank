@@ -32,7 +32,7 @@ class KeepAliveService : Service() {
             nm.createNotificationChannel(NotificationChannel(CH, "Đang lắng nghe biến động", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
-        val n = b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+        val n = b.setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("🔊 Đọc Biến Động đang chạy")
             .setContentText("Sẽ đọc to ngay khi có tiền vào")
             .setOngoing(true).setContentIntent(pi).build()

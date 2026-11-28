@@ -7,8 +7,10 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.text.Editable
@@ -21,157 +23,272 @@ import android.widget.*
 
 class MainActivity : Activity() {
     private lateinit var speaker: Speaker
-    private lateinit var permRow: TextView
-    private lateinit var voiceRow: TextView
-    private lateinit var permBtn: Button
+    private lateinit var p: Prefs
+    private lateinit var heroStatus: TextView
+    private lateinit var heroDot: View
+    private lateinit var setupGrid: LinearLayout
+    private lateinit var voiceLine: TextView
+    private lateinit var histBox: LinearLayout
+    private var voiceOk = true
 
-    private val BG = Color.parseColor("#F3F5F9")
-    private val CARD = Color.WHITE
-    private val PRIMARY = Color.parseColor("#0F9D58")
-    private val PRIMARY_DARK = Color.parseColor("#0B7A44")
-    private val TEXT = Color.parseColor("#1F2937")
-    private val SUB = Color.parseColor("#6B7280")
-    private val OK = Color.parseColor("#E7F6EE")
-    private val BAD = Color.parseColor("#FDECEC")
+    private val BG = Color.parseColor("#F2F5F3")
+    private val G1 = Color.parseColor("#10B26C")
+    private val G2 = Color.parseColor("#06663B")
+    private val TEXT = Color.parseColor("#14211A")
+    private val SUB = Color.parseColor("#6B7A72")
+    private val LINE = Color.parseColor("#E6ECE8")
+    private val RED = Color.parseColor("#E5484D")
+    private val AMBER = Color.parseColor("#F5A524")
 
     private val sample = "Số dư tài khoản của bạn vừa tăng 2.000 đ. Nội dung: QR - NGUYEN THE HOAN Chuyen tien. Số dư hiện tại của tài khoản thanh toán là 3.667.147 đ"
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun round(c: Int, r: Int = 16, stroke: Int? = null) = GradientDrawable().apply {
         setColor(c); cornerRadius = dp(r).toFloat(); stroke?.let { setStroke(dp(1), it) } }
+    private fun lp(w: Int = MATCH_PARENT, h: Int = WRAP_CONTENT, weight: Float = 0f, top: Int = 0) =
+        LinearLayout.LayoutParams(w, h, weight).apply { topMargin = dp(top) }
+    private fun tv(t: String, size: Float, color: Int = TEXT, bold: Boolean = false) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD }
+    private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private fun col() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        window.statusBarColor = PRIMARY_DARK
-        val p = Prefs(this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+        p = Prefs(this)
+        window.statusBarColor = G2
+        val root = col().apply { setBackgroundColor(BG) }
 
-        // Header
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(28), dp(20), dp(28))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(PRIMARY_DARK, PRIMARY))
+        // ================= HERO =================
+        val hero = col().apply {
+            setPadding(dp(20), dp(22), dp(20), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(G1, G2)).apply {
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat()) }
         }
-        header.addView(TextView(this).apply { text = "🔊 Đọc Biến Động"; textSize = 26f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
-        header.addView(TextView(this).apply { text = "Tự động đọc to khi có tiền vào tài khoản"; textSize = 15f; setTextColor(Color.parseColor("#D1FAE5")); setPadding(0, dp(4), 0, 0) })
-        root.addView(header)
+        val top = row()
+        top.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher); layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)) })
+        top.addView(col().apply {
+            setPadding(dp(12), 0, 0, 0); layoutParams = lp(0, WRAP_CONTENT, 1f)
+            addView(tv("Đọc Biến Động", 22f, Color.WHITE, true))
+            addView(tv("Đọc to ngay khi tiền vào", 13f, Color.parseColor("#CFF5E2")))
+        })
+        val master = Switch(this).apply {
+            isChecked = p.enabled; scaleX = 1.15f; scaleY = 1.15f
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.parseColor("#7FE0B0"), Color.parseColor("#4D000000")))
+            setOnCheckedChangeListener { _, c -> p.enabled = c; refresh() }
+        }
+        top.addView(master)
+        hero.addView(top)
 
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(24)) }
+        val pill = row().apply { background = round(Color.parseColor("#26FFFFFF"), 14); setPadding(dp(12), dp(10), dp(12), dp(10)); layoutParams = lp(top = 16) }
+        heroDot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(10) } }
+        heroStatus = tv("", 14f, Color.WHITE, true).apply { layoutParams = lp(0, WRAP_CONTENT, 1f) }
+        pill.addView(heroDot); pill.addView(heroStatus)
+        pill.addView(TextView(this).apply {
+            text = "▶ Đọc thử"; textSize = 13f; setTextColor(G2); typeface = Typeface.DEFAULT_BOLD
+            background = round(Color.WHITE, 20); setPadding(dp(14), dp(7), dp(14), dp(7))
+            setOnClickListener { test(sample) } })
+        hero.addView(pill)
+        voiceLine = tv("Đang kiểm tra giọng đọc…", 12f, Color.parseColor("#CFF5E2")).apply { setPadding(dp(4), dp(8), 0, 0) }
+        hero.addView(voiceLine)
+        root.addView(hero)
+
+        val body = col().apply { setPadding(dp(16), dp(4), dp(16), dp(28)) }
         root.addView(body)
 
-        fun card(title: String): LinearLayout {
-            val c = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; background = round(CARD, 18); setPadding(dp(16), dp(14), dp(16), dp(14))
-                elevation = dp(2).toFloat()
-                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) }
-            }
-            c.addView(TextView(this).apply { text = title; textSize = 17f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(8)) })
-            body.addView(c); return c
-        }
-        fun button(t: String, filled: Boolean = true, f: () -> Unit) = Button(this).apply {
-            text = t; isAllCaps = false; textSize = 15f; stateListAnimator = null
-            setTextColor(if (filled) Color.WHITE else PRIMARY_DARK)
-            background = if (filled) round(PRIMARY, 12) else round(Color.WHITE, 12, PRIMARY)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { topMargin = dp(8) }
-            setOnClickListener { f() }
-        }
-        fun status() = TextView(this).apply { textSize = 15f; setTextColor(TEXT); setPadding(dp(12), dp(10), dp(12), dp(10)) }
-        fun divider() = View(this).apply { setBackgroundColor(Color.parseColor("#EEF0F3"))
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(1)) }
-        fun toggle(parent: LinearLayout, t: String, sub: String, v: Boolean, f: (Boolean) -> Unit) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
-            val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-            txt.addView(TextView(this).apply { text = t; textSize = 16f; setTextColor(TEXT) })
-            txt.addView(TextView(this).apply { text = sub; textSize = 13f; setTextColor(SUB) })
-            val sw = Switch(this).apply { isChecked = v
-                val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-                thumbTintList = ColorStateList(st, intArrayOf(PRIMARY, Color.parseColor("#BDBDBD")))
-                trackTintList = ColorStateList(st, intArrayOf(Color.parseColor("#A7DFC2"), Color.parseColor("#E0E0E0")))
-                setOnCheckedChangeListener { _, c -> f(c) } }
-            row.addView(txt); row.addView(sw)
-            row.setOnClickListener { sw.toggle() }
-            if (parent.childCount > 1) parent.addView(divider())
-            parent.addView(row)
-        }
+        // ================= SETUP (lưới 2x2, chỉ hiện mục còn thiếu) =================
+        setupGrid = col().apply { layoutParams = lp(top = 14) }
+        body.addView(setupGrid)
 
-        // 1. Trạng thái
-        val c1 = card("① Thiết lập")
-        permRow = status(); c1.addView(permRow)
-        permBtn = button("Cấp quyền đọc thông báo") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        c1.addView(permBtn)
-        voiceRow = status().apply { text = "⏳ Đang kiểm tra giọng đọc…"; background = round(Color.parseColor("#F3F4F6"), 10)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) } }
-        c1.addView(voiceRow)
-        c1.addView(button("Cài Google TTS (giọng Việt offline – tuỳ chọn)", false) {
-            val pm = packageManager
-            val hasGoogle = try { pm.getPackageInfo("com.google.android.tts", 0); true } catch (_: Exception) { false }
-            val i = if (hasGoogle) Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage("com.google.android.tts")
-                    else Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://apkpure.com/speech-services-by-google/com.google.android.tts"))
-            try { startActivity(i) } catch (_: Exception) { try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } catch (_: Exception) {} } })
-        c1.addView(button("Tắt tối ưu pin (chạy nền ổn định)", false) {
-            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
-            catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } })
-        c1.addView(button("Bật Tự khởi động (máy Xiaomi/Oppo/Vivo/Huawei…)", false) { openAutoStart() })
-        c1.addView(TextView(this).apply { textSize = 13f; setTextColor(SUB); setPadding(0, dp(8), 0, 0)
-            text = "Mẹo: mở đa nhiệm, kéo app xuống hoặc bấm biểu tượng ổ khoá để khoá app, tránh bị dọn khi xoá ứng dụng gần đây." })
+        // ================= TUỲ CHỌN (chip 2 cột) =================
+        body.addView(section("Nội dung sẽ đọc"))
+        val opts = listOf(
+            Triple("🏦  Tên ngân hàng", { p.readBank }, { v: Boolean -> p.readBank = v }),
+            Triple("💬  Nội dung CK", { p.readContent }, { v: Boolean -> p.readContent = v }),
+            Triple("📊  Số dư trước→sau", { p.readBalance }, { v: Boolean -> p.readBalance = v }),
+            Triple("➖  Khi tiền giảm", { p.readDecrease }, { v: Boolean -> p.readDecrease = v }),
+            Triple("🔢  Số nói tắt", { p.shortNumber }, { v: Boolean -> p.shortNumber = v }),
+        )
+        var r: LinearLayout? = null
+        opts.forEachIndexed { i, (label, get, set) ->
+            if (i % 2 == 0) { r = row().apply { layoutParams = lp(top = 8) }; body.addView(r) }
+            r!!.addView(chip(label, get(), set).apply {
+                layoutParams = lp(0, dp(48), 1f).apply { if (i % 2 == 0) marginEnd = dp(8) } })
+        }
+        if (opts.size % 2 == 1) r!!.addView(Space(this).apply { layoutParams = lp(0, dp(48), 1f) })
+        val preview = tv("", 13f, SUB).apply { background = round(Color.WHITE, 12, LINE); setPadding(dp(12), dp(10), dp(12), dp(10)); layoutParams = lp(top = 10) }
+        body.addView(preview)
+        previewView = preview
 
-        // 2. Tuỳ chọn
-        val c2 = card("② Tuỳ chọn đọc")
-        toggle(c2, "Đọc tên ngân hàng", "VD: “Cake đã nhận hai nghìn đồng”", p.readBank) { p.readBank = it }
-        toggle(c2, "Bật đọc thông báo", "Công tắc tổng", p.enabled) { p.enabled = it }
-        toggle(c2, "Đọc nội dung chuyển khoản", "VD: QR - NGUYEN VAN A chuyen tien", p.readContent) { p.readContent = it }
-        toggle(c2, "Đọc số dư trước → sau", "Tăng lên từ … thành …", p.readBalance) { p.readBalance = it }
-        toggle(c2, "Đọc cả khi tiền giảm", "Mặc định chỉ đọc khi tiền vào", p.readDecrease) { p.readDecrease = it }
-        toggle(c2, "Đọc số kiểu nói tắt", "“sáu lăm” thay cho “sáu mươi lăm”", p.shortNumber) { p.shortNumber = it }
-
-        // 3. Nâng cao
-        val c3 = card("③ Nâng cao")
-        c3.addView(TextView(this).apply { text = "Giọng đọc"; setTextColor(SUB); textSize = 13f })
-        val rg = RadioGroup(this).apply { setPadding(0, 0, 0, dp(10)) }
-        listOf("Tự động (khuyên dùng)", "Chỉ giọng trên máy (offline)", "Giọng Google tiếng Việt online").forEachIndexed { i, t ->
-            rg.addView(RadioButton(this).apply { id = 100 + i; text = t; textSize = 15f; setTextColor(TEXT)
-                buttonTintList = ColorStateList.valueOf(PRIMARY) }) }
-        rg.check(100 + p.engine)
-        rg.setOnCheckedChangeListener { _, id -> p.engine = id - 100; speaker.report() }
-        c3.addView(rg)
-        c3.addView(TextView(this).apply { text = "Từ khoá kích hoạt"; setTextColor(SUB); textSize = 13f })
-        c3.addView(EditText(this).apply {
-            setText(p.keyword); textSize = 16f; setTextColor(TEXT); background = round(Color.parseColor("#F9FAFB"), 10, Color.parseColor("#E5E7EB"))
-            setPadding(dp(12), dp(10), dp(12), dp(10)); isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(12) }
-            addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(e: Editable?) { if (!e.isNullOrBlank()) p.keyword = e.toString().trim() }
-                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
-                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {} }) })
-        val rateLbl = TextView(this).apply { setTextColor(SUB); textSize = 13f }
-        fun showRate() { rateLbl.text = "Tốc độ đọc: ${"%.2f".format(p.rate)}x" }
-        showRate(); c3.addView(rateLbl)
-        c3.addView(SeekBar(this).apply { max = 100; progress = ((p.rate - 0.5f) * 100).toInt()
-            progressTintList = ColorStateList.valueOf(PRIMARY); thumbTintList = ColorStateList.valueOf(PRIMARY)
+        // ================= GIỌNG & TỐC ĐỘ =================
+        body.addView(section("Giọng đọc"))
+        val seg = row().apply { background = round(Color.parseColor("#E3EAE6"), 14); setPadding(dp(4), dp(4), dp(4), dp(4)); layoutParams = lp(top = 8) }
+        val segViews = mutableListOf<TextView>()
+        listOf("Tự động", "Trên máy", "Online").forEachIndexed { i, t ->
+            val v = tv(t, 14f, TEXT, true).apply { gravity = Gravity.CENTER; layoutParams = lp(0, dp(40), 1f)
+                setOnClickListener { p.engine = i; paintSeg(segViews); speaker.report() } }
+            segViews += v; seg.addView(v)
+        }
+        paintSeg(segViews); body.addView(seg)
+        val rateRow = row().apply { layoutParams = lp(top = 10) }
+        val rateLbl = tv("", 13f, SUB).apply { layoutParams = LinearLayout.LayoutParams(dp(92), WRAP_CONTENT) }
+        fun showRate() { rateLbl.text = "Tốc độ ${"%.2f".format(p.rate)}x" }
+        showRate()
+        rateRow.addView(rateLbl)
+        rateRow.addView(SeekBar(this).apply { max = 100; progress = ((p.rate - 0.5f) * 100).toInt(); layoutParams = lp(0, WRAP_CONTENT, 1f)
+            progressTintList = ColorStateList.valueOf(G1); thumbTintList = ColorStateList.valueOf(G2)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(b: SeekBar?, v: Int, u: Boolean) { p.rate = 0.5f + v / 100f; showRate() }
                 override fun onStartTrackingTouch(b: SeekBar?) {}
                 override fun onStopTrackingTouch(b: SeekBar?) {} }) })
+        body.addView(rateRow)
 
-        // 4. Thử
-        val c4 = card("④ Đọc thử")
-        val input = EditText(this).apply { setText(sample); textSize = 14f; setTextColor(TEXT); minLines = 3; gravity = Gravity.TOP
-            background = round(Color.parseColor("#F9FAFB"), 10, Color.parseColor("#E5E7EB")); setPadding(dp(12), dp(10), dp(12), dp(10)) }
-        c4.addView(input)
-        val out = TextView(this).apply { textSize = 15f; setTextColor(TEXT); visibility = View.GONE
-            background = round(OK, 10); setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) } }
-        c4.addView(button("▶  Đọc thử") {
-            val tx = Parser.parse(input.text.toString())
-            out.visibility = View.VISIBLE
-            if (tx == null) { out.background = round(BAD, 10); out.text = "Không tìm thấy số tiền trong nội dung"; return@button }
-            val c = Parser.sentence(tx, p, "Cake"); out.background = round(OK, 10); out.text = "🔊 $c"; speaker.say(c) })
-        c4.addView(out)
+        // ================= LỊCH SỬ =================
+        body.addView(section("Giao dịch gần đây"))
+        histBox = col().apply { background = round(Color.WHITE, 16, LINE); layoutParams = lp(top = 8) }
+        body.addView(histBox)
+
+        // ================= NÂNG CAO (thu gọn) =================
+        val adv = col().apply { visibility = View.GONE; background = round(Color.WHITE, 16, LINE); setPadding(dp(14), dp(12), dp(14), dp(14)); layoutParams = lp(top = 8) }
+        val advHead = tv("⚙️  Nâng cao  ▾", 14f, SUB, true).apply { setPadding(dp(4), dp(18), 0, dp(4))
+            setOnClickListener { adv.visibility = if (adv.visibility == View.GONE) View.VISIBLE else View.GONE } }
+        body.addView(advHead); body.addView(adv)
+        adv.addView(tv("Từ khoá thêm (nếu app ví/ngân hàng của bạn không được nhận diện)", 12f, SUB))
+        adv.addView(EditText(this).apply {
+            setText(p.keyword); hint = "VD: biến động"; textSize = 15f; isSingleLine = true
+            background = round(Color.parseColor("#F6F8F7"), 10, LINE); setPadding(dp(12), dp(10), dp(12), dp(10)); layoutParams = lp(top = 6)
+            addTextChangedListener(watch { p.keyword = it.trim() }) })
+        adv.addView(tv("Thử với nội dung thông báo bất kỳ:", 12f, SUB).apply { setPadding(0, dp(12), 0, 0) })
+        val input = EditText(this).apply { setText(sample); textSize = 13f; minLines = 3; gravity = Gravity.TOP
+            background = round(Color.parseColor("#F6F8F7"), 10, LINE); setPadding(dp(12), dp(10), dp(12), dp(10)); layoutParams = lp(top = 6) }
+        adv.addView(input)
+        adv.addView(button("▶  Đọc thử nội dung này") { test(input.text.toString()) }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
+        adv.addView(button("Cài Google TTS (giọng Việt offline)", false) { openTtsInstall() }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
+        adv.addView(button("Mở cài đặt quyền đọc thông báo", false) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         setContentView(ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; addView(root) })
-        speaker = Speaker(this) { ok, msg -> runOnUiThread {
-            val bad = !ok
-            voiceRow.text = (if (bad) "⚠️ " else "✅ ") + msg
-            voiceRow.background = round(if (bad) BAD else OK, 10) } }
+        speaker = Speaker(this) { ok, msg -> runOnUiThread { voiceOk = ok; voiceLine.text = (if (ok) "🔊 " else "⚠️ ") + msg; refresh() } }
+        updatePreview()
+    }
+
+    private var previewView: TextView? = null
+    private fun updatePreview() {
+        val tx = Parser.parse(sample) ?: return
+        previewView?.text = "Ví dụ: “" + Parser.sentence(tx, p, "Cake") + "”"
+    }
+
+    private fun watch(f: (String) -> Unit) = object : TextWatcher {
+        override fun afterTextChanged(e: Editable?) { f(e?.toString() ?: "") }
+        override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+        override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+    }
+
+    private fun section(t: String) = tv(t, 15f, TEXT, true).apply { setPadding(dp(4), dp(18), 0, 0) }
+
+    private fun chip(label: String, init: Boolean, set: (Boolean) -> Unit): TextView {
+        var on = init
+        return TextView(this).apply {
+            text = label; textSize = 14f; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0); maxLines = 1
+            fun paint() {
+                background = if (on) round(Color.parseColor("#DDF5E8"), 14, G1) else round(Color.WHITE, 14, LINE)
+                setTextColor(if (on) G2 else SUB); typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            paint()
+            setOnClickListener { on = !on; set(on); paint(); updatePreview() }
+        }
+    }
+
+    private fun paintSeg(v: List<TextView>) = v.forEachIndexed { i, t ->
+        val sel = i == p.engine
+        t.background = if (sel) round(Color.WHITE, 11) else null
+        t.setTextColor(if (sel) G2 else SUB)
+        t.elevation = if (sel) dp(2).toFloat() else 0f
+    }
+
+    private fun button(t: String, filled: Boolean = true, f: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; textSize = 14f; stateListAnimator = null
+        setTextColor(if (filled) Color.WHITE else G2)
+        background = if (filled) round(G1, 12) else round(Color.WHITE, 12, G1)
+        setOnClickListener { f() }
+    }
+
+    private fun tile(icon: String, title: String, sub: String, f: () -> Unit) = col().apply {
+        background = round(Color.WHITE, 16, Color.parseColor("#F8D5D6")); setPadding(dp(12), dp(12), dp(12), dp(12))
+        elevation = dp(1).toFloat()
+        addView(tv(icon, 22f))
+        addView(tv(title, 14f, TEXT, true).apply { setPadding(0, dp(6), 0, 0) })
+        addView(tv(sub, 12f, RED))
+        setOnClickListener { f() }
+    }
+
+    private fun test(text: String) {
+        val tx = Parser.parse(text)
+        if (tx == null) { Toast.makeText(this, "Không tìm thấy số tiền trong nội dung", Toast.LENGTH_SHORT).show(); return }
+        val c = Parser.sentence(tx, p, "Cake")
+        Toast.makeText(this, c, Toast.LENGTH_LONG).show()
+        speaker.say(c)
+    }
+
+    private fun listenerOn() = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        ?.contains(ComponentName(this, BankListener::class.java).flattenToString()) == true
+    private fun batteryOk() = Build.VERSION.SDK_INT < 23 ||
+        (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+    private fun refresh() {
+        if (!::setupGrid.isInitialized) return
+        val items = mutableListOf<View>()
+        if (!listenerOn()) items += tile("🔔", "Quyền thông báo", "Chưa cấp – bấm để bật") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        if (!batteryOk()) items += tile("🔋", "Tối ưu pin", "Đang bật – bấm để tắt") {
+            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } }
+        if (!voiceOk) items += tile("🗣️", "Giọng tiếng Việt", "Chưa có – chọn Online") { p.engine = 0; speaker.report() }
+        items += tile("🚀", "Tự khởi động", "Bật cho máy TQ").apply {
+            background = round(Color.WHITE, 16, LINE); (getChildAt(2) as TextView).setTextColor(SUB) }.also { it.setOnClickListener { openAutoStart() } }
+
+        setupGrid.removeAllViews()
+        var r: LinearLayout? = null
+        items.forEachIndexed { i, v ->
+            if (i % 2 == 0) { r = row().apply { layoutParams = lp(top = if (i == 0) 0 else 8) }; setupGrid.addView(r) }
+            v.layoutParams = lp(0, WRAP_CONTENT, 1f).apply { if (i % 2 == 0) marginEnd = dp(8) }
+            r!!.addView(v)
+        }
+        if (items.size % 2 == 1) r!!.addView(Space(this).apply { layoutParams = lp(0, 1, 1f) })
+
+        val missing = items.size - 1
+        val (color, msg) = when {
+            !p.enabled -> Color.parseColor("#BBBBBB") to "Đã tắt"
+            !listenerOn() -> RED to "Chưa cấp quyền đọc thông báo"
+            missing > 0 -> AMBER to "Đang chạy · còn $missing mục nên bật"
+            else -> Color.parseColor("#7CFFB8") to "Đang lắng nghe · sẵn sàng"
+        }
+        heroDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        heroStatus.text = msg
+
+        histBox.removeAllViews()
+        val h = History.get(this).take(5)
+        if (h.isEmpty()) histBox.addView(tv("Chưa có giao dịch nào. Khi có tiền vào sẽ hiện ở đây.", 13f, SUB).apply { setPadding(dp(14), dp(14), dp(14), dp(14)) })
+        h.forEachIndexed { i, line ->
+            val f = line.split("\t")
+            if (i > 0) histBox.addView(View(this).apply { setBackgroundColor(LINE); layoutParams = lp(MATCH_PARENT, dp(1)) })
+            val rr = row().apply { setPadding(dp(14), dp(10), dp(14), dp(10)) }
+            rr.addView(col().apply { layoutParams = lp(0, WRAP_CONTENT, 1f)
+                addView(tv(f.getOrElse(1) { "" }, 14f, TEXT, true))
+                addView(tv(f.getOrElse(0) { "" } + (f.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), 12f, SUB).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            })
+            val amt = f.getOrElse(2) { "" }
+            rr.addView(tv("$amt đ", 15f, if (amt.startsWith("+")) G1 else RED, true))
+            histBox.addView(rr)
+        }
+    }
+
+    private fun openTtsInstall() {
+        val hasGoogle = try { packageManager.getPackageInfo("com.google.android.tts", 0); true } catch (_: Exception) { false }
+        val i = if (hasGoogle) Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage("com.google.android.tts")
+                else Intent(Intent.ACTION_VIEW, Uri.parse("https://apkpure.com/speech-services-by-google/com.google.android.tts"))
+        try { startActivity(i) } catch (_: Exception) { try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } catch (_: Exception) {} }
     }
 
     private fun openAutoStart() {
@@ -184,12 +301,11 @@ class MainActivity : Activity() {
             "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
             "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
             "com.hihonor.systemmanager" to "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
-            "com.meizu.safe" to "com.meizu.safe.permission.SmartBGActivity",
-            "com.letv.android.letvsafe" to "com.letv.android.letvsafe.AutobootManageActivity")
+            "com.meizu.safe" to "com.meizu.safe.permission.SmartBGActivity")
         for ((pkg, cls) in list) {
-            try { startActivity(Intent().setComponent(ComponentName(pkg, cls)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+            try { startActivity(Intent().setComponent(ComponentName(pkg, cls))); return } catch (_: Exception) {}
         }
-        try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
         Toast.makeText(this, "Tìm mục Tự khởi động / Chạy nền và bật cho app", Toast.LENGTH_LONG).show()
     }
 
@@ -197,11 +313,7 @@ class MainActivity : Activity() {
         super.onResume()
         KeepAliveService.start(this)
         KeepAliveService.rebind(this)
-        val on = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-            ?.contains(ComponentName(this, BankListener::class.java).flattenToString()) == true
-        permRow.text = if (on) "✅ Đã có quyền đọc thông báo" else "❌ Chưa cấp quyền đọc thông báo"
-        permRow.background = round(if (on) OK else BAD, 10)
-        permBtn.visibility = if (on) View.GONE else View.VISIBLE
+        refresh()
     }
 
     override fun onDestroy() { speaker.shutdown(); super.onDestroy() }
