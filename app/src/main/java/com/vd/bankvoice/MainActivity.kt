@@ -165,6 +165,10 @@ class MainActivity : Activity() {
         adv.addView(input)
         adv.addView(button("▶  Đọc thử nội dung này") { test(input.text.toString()) }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
         adv.addView(button("Cài Google TTS (giọng Việt offline)", false) { openTtsInstall() }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
+        adv.addView(button("Khởi động lại dịch vụ nghe thông báo", false) { KeepAliveService.hardRebind(this); setupGrid.postDelayed({ refresh() }, 1500) }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
+        adv.addView(tv("Nhật ký thông báo đã bắt (để kiểm tra):", 12f, SUB).apply { setPadding(0, dp(14), 0, dp(4)) })
+        dbgView = tv("", 11f, TEXT).apply { background = round(Color.parseColor("#F6F8F7"), 10, LINE); setPadding(dp(10), dp(8), dp(10), dp(8)); setTextIsSelectable(true) }
+        adv.addView(dbgView)
         adv.addView(button("Mở cài đặt quyền đọc thông báo", false) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.apply { layoutParams = lp(MATCH_PARENT, dp(44), top = 8) })
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
@@ -174,6 +178,7 @@ class MainActivity : Activity() {
     }
 
     private var previewView: TextView? = null
+    private var dbgView: TextView? = null
     private fun updatePreview() {
         val tx = Parser.parse(sample) ?: return
         previewView?.text = "Ví dụ: “" + Parser.sentence(tx, p, "Cake") + "”"
@@ -241,6 +246,10 @@ class MainActivity : Activity() {
         val items = mutableListOf<View>()
         if (!listenerOn()) items += tile("🔔", "Quyền thông báo", "Chưa cấp – bấm để bật") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        if (listenerOn() && !DebugLog.connected(this)) items += tile("🔄", "Dịch vụ chưa chạy", "Bấm để khởi động lại") {
+            KeepAliveService.hardRebind(this)
+            Toast.makeText(this, "Đang khởi động lại… Nếu vẫn chưa được: tắt rồi bật lại quyền đọc thông báo", Toast.LENGTH_LONG).show()
+            setupGrid.postDelayed({ refresh() }, 1500) }
         if (!batteryOk()) items += tile("🔋", "Tối ưu pin", "Đang bật – bấm để tắt") {
             try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
             catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } }
@@ -261,12 +270,14 @@ class MainActivity : Activity() {
         val (color, msg) = when {
             !p.enabled -> Color.parseColor("#BBBBBB") to "Đã tắt"
             !listenerOn() -> RED to "Chưa cấp quyền đọc thông báo"
+            !DebugLog.connected(this) -> RED to "Dịch vụ chưa kết nối"
             missing > 0 -> AMBER to "Đang chạy · còn $missing mục nên bật"
             else -> Color.parseColor("#7CFFB8") to "Đang lắng nghe · sẵn sàng"
         }
         heroDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
         heroStatus.text = msg
 
+        dbgView?.text = DebugLog.get(this).joinToString("\n").ifBlank { "Chưa nhận được thông báo nào." }
         histBox.removeAllViews()
         val h = History.get(this).take(5)
         if (h.isEmpty()) histBox.addView(tv("Chưa có giao dịch nào. Khi có tiền vào sẽ hiện ở đây.", 13f, SUB).apply { setPadding(dp(14), dp(14), dp(14), dp(14)) })
@@ -309,8 +320,11 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Tìm mục Tự khởi động / Chạy nền và bật cho app", Toast.LENGTH_LONG).show()
     }
 
+    private val ticker = object : Runnable { override fun run() { refresh(); setupGrid.postDelayed(this, 3000) } }
+    override fun onPause() { super.onPause(); setupGrid.removeCallbacks(ticker) }
     override fun onResume() {
         super.onResume()
+        setupGrid.postDelayed(ticker, 3000)
         KeepAliveService.start(this)
         KeepAliveService.rebind(this)
         refresh()

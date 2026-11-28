@@ -18,6 +18,16 @@ class KeepAliveService : Service() {
             try { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) } catch (_: Exception) {}
         }
         /** Ép hệ thống kết nối lại NotificationListener (máy TQ hay tự ngắt). */
+        /** Bật/tắt lại component – cách chắc chắn nhất để hệ thống bind lại listener sau khi cập nhật app. */
+        fun hardRebind(c: Context) {
+            val cn = ComponentName(c, BankListener::class.java)
+            val pm = c.packageManager
+            try {
+                pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+                pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+            } catch (_: Exception) {}
+            rebind(c)
+        }
         fun rebind(c: Context) {
             val cn = ComponentName(c, BankListener::class.java)
             if (Build.VERSION.SDK_INT >= 24) try { NotificationListenerService.requestRebind(cn) } catch (_: Exception) {}
